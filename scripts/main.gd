@@ -1,7 +1,7 @@
 # ===========================================================
 #  MAIN.GD  -  Runs the game: placing ships, turns, flicking,
 #  bouncing, hits, and drawing everything on the paper.
-#  Rules are in rules.gd. Ship looks are in ship_shapes.gd.
+#  Rules are in rules.gd. Pictures are in the art folder.
 # ===========================================================
 #  HOW TO PLAY
 #  1. Each player places 3 ships inside their box.
@@ -16,7 +16,7 @@
 extends Node2D
 
 const Rules = preload("res://scripts/rules.gd")
-const Shapes = preload("res://scripts/ship_shapes.gd")
+const SHIP_PICTURES = [preload("res://art/blue_ship.png"), preload("res://art/red_ship.png")]
 const STATION_PICTURE = preload("res://art/paper_moon.png")
 const STATION_BALL_FRACTION = 0.99   # how much of the picture's width is the ball
 
@@ -383,34 +383,23 @@ func _draw_station():
 
 
 func _draw_ship(s):
-	var team = s["team"]
-	var shape = Shapes.BLUE_SHIP if team == 0 else Shapes.RED_SHIP
-	var facing = 1.0 if team == 0 else -1.0
-	var base = Rules.TEAM_COLORS[team] if s["alive"] else KNOCKED_OUT
-
-	var all_points = []
-	for facet in shape:
-		var pts = PackedVector2Array()
-		for p in facet["points"]:
-			pts.append(s["pos"] + Vector2(p.x * facing, p.y) * Rules.SHIP_SCALE)
-		all_points.append(pts)
+	var picture = SHIP_PICTURES[s["team"]]
+	var pic_size = picture.get_size()
+	var size = pic_size * (Rules.SHIP_SIZE / max(pic_size.x, pic_size.y))
+	var rect = Rect2(s["pos"] - size / 2.0, size)
 
 	# shadow under the paper ship (flat on the table when knocked out)
 	var lift = Vector2(6, 8) if s["alive"] else Vector2(2, 2)
-	for pts in all_points:
-		var shadow = PackedVector2Array()
-		for p in pts:
-			shadow.append(p + lift)
-		draw_colored_polygon(shadow, Color(0, 0, 0, 0.15))
+	draw_texture_rect(picture, Rect2(rect.position + lift, size), false, Color(0, 0, 0, 0.25))
 
-	for i in shape.size():
-		_draw_facet(all_points[i], _shaded(base, shape[i]["shade"]), base.darkened(0.4))
-
-	if not s["alive"]:
+	if s["alive"]:
+		draw_texture_rect(picture, rect, false)
+	else:
+		draw_texture_rect(picture, rect, false, Color(0.5, 0.5, 0.5, 0.7))
 		# scribble an X over it
 		var p = s["pos"]
-		draw_line(p + Vector2(-26, -26), p + Vector2(26, 26), PENCIL, 4.0, true)
-		draw_line(p + Vector2(26, -26), p + Vector2(-26, 26), PENCIL, 4.0, true)
+		draw_line(p + Vector2(-30, -30), p + Vector2(30, 30), PENCIL, 4.0, true)
+		draw_line(p + Vector2(30, -30), p + Vector2(-30, 30), PENCIL, 4.0, true)
 
 
 # Paper scraps flying out in a circle, spinning and fading away.

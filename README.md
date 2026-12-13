@@ -3,7 +3,7 @@
 A 2-player pencil-flick space battle on notebook paper, with origami ships. Made with Godot by Dashiell and Dad, using only free, open-source tools and original art.
 
 ## How to play
-- **Blue Squadron** (paper airplanes) plays on the left. **Red Squadron** (folded paper birds) plays on the right. **Paper Moon**, the battle station, sits in the middle and blocks every straight shot.
+- **Blue Squadron** (origami X-wings) plays on the left. **Red Squadron** (origami TIE fighters) plays on the right. **Paper Moon**, the battle station, sits in the middle and blocks every straight shot.
 - **Place your ships:** Blue clicks three times inside the blue box, then Red does the same in the red box.
 - **Flick:** on your turn, press on one of your ships, drag the way you want to shoot, and let go. The line goes exactly where you aim. Drag farther for a longer line.
 - **Bounce:** lines bounce off the edge of the paper one time. That's how you get around Paper Moon!
@@ -47,7 +47,8 @@ If you upgrade Godot, change `GODOT_VERSION` in `.github/workflows/publish-game.
 | Make Paper Moon bigger or smaller | `scripts/rules.gd` | Change `STATION_RADIUS` |
 | Rename teams or the station | `scripts/rules.gd` | Change `TEAM_NAMES` or `STATION_NAME` |
 | Change Paper Moon's picture | `art/paper_moon.png` | Swap in a new square picture with a see-through background |
-| Fold a new ship | `scripts/ship_shapes.gd` | Move the corner points, or change a `shade` |
+| Change a ship's picture | `art/blue_ship.png`, `art/red_ship.png` | Swap in a picture with a see-through background (Blue's should point right) |
+| Make ships bigger | `scripts/rules.gd` | Raise `SHIP_SIZE` |
 
 ## Ideas for later
 - Ships can move one space instead of shooting
@@ -58,4 +59,4 @@ If you upgrade Godot, change `GODOT_VERSION` in `.github/workflows/publish-game.
 
 ## Credits
 - Engine: Godot (MIT license)
-- Art: origami-style ships drawn in code for this project; Paper Moon picture supplied by Andrew
+- Art: ship and Paper Moon pictures supplied by Andrew (backgrounds removed, ships color-tinted)
