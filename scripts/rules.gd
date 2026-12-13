@@ -3,6 +3,18 @@
 #  press Play, and see what happens!
 # ===========================================================
 
+# --- The name on the main menu ---
+const GAME_TITLE = "PENCIL WARS"
+const TAGLINE = "Flick it. Bounce it. Blast it!"
+
+# --- The CPU player ---
+const CPU_THINK_TIME = 0.9   # seconds the CPU waits before aiming
+const CPU_AIM_TIME = 0.6     # seconds it spends lining up the shot
+const CPU_PLACE_TIME = 0.35  # seconds between placing each ship
+const CPU_AIM_ERROR = 2.0    # how shaky the CPU's aim is (0 = perfect, bigger = easier to beat)
+const DEMO_RESTART_TIME = 2.5   # menu background: seconds before a new game starts
+const DEMO_STUCK_TURNS = 4      # menu background: restart if nobody can hit anybody for this many turns
+
 # --- The teams ---
 const TEAM_NAMES = ["Blue Squadron", "Red Squadron"]
 const TEAM_COLORS = [Color("4a90d9"), Color("d9534f")]

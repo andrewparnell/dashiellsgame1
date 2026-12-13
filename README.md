@@ -1,8 +1,9 @@
-# Dashiell's Game: Paper Squadrons
+# Pencil Wars
 
 A 2-player pencil-flick space battle on notebook paper, with origami ships. Made with Godot by Dashiell and Dad, using only free, open-source tools and original art.
 
 ## How to play
+- **Main menu:** choose **1 Player vs CPU** or **2 Players** (take turns on the same screen). Behind the menu, the CPU plays itself on a loop. During a game, **Menu** (top right) goes back.
 - **Blue Squadron** (origami X-wings) plays on the left. **Red Squadron** (origami TIE fighters) plays on the right. **Paper Moon**, the battle station, sits in the middle and blocks every straight shot.
 - **Place your ships:** Blue clicks three times inside the blue box, then Red does the same in the red box.
 - **Flick:** on your turn, press on one of your ships, drag the way you want to shoot, and let go. The line goes exactly where you aim. Drag farther for a longer line.
@@ -46,6 +47,8 @@ If you upgrade Godot, change `GODOT_VERSION` in `.github/workflows/publish-game.
 | Draw new space doodles | `scripts/main.gd` | Find `_draw_sketches()` |
 | Make Paper Moon bigger or smaller | `scripts/rules.gd` | Change `STATION_RADIUS` and `STATION_HIT_RADIUS` together |
 | Change the laser | `scripts/rules.gd` | Edit `LASER_COLOR` or `LASER_TIME` |
+| Change the title on the menu | `scripts/rules.gd` | Edit `GAME_TITLE` or `TAGLINE` |
+| Make the CPU easier or harder | `scripts/rules.gd` | Raise `CPU_AIM_ERROR` for easier, lower it for harder |
 | Rename teams or the station | `scripts/rules.gd` | Change `TEAM_NAMES` or `STATION_NAME` |
 | Change Paper Moon's picture | `art/paper_moon.png` | Swap in a new square picture with a see-through background |
 | Change a ship's picture | `art/blue_ship.png`, `art/red_ship.png` | Swap in a picture with a see-through background (Blue's should point right) |

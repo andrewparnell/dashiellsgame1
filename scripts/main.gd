@@ -12,6 +12,9 @@
 #  4. Any enemy ship the line crosses explodes.
 #     Hit Paper Moon in the middle, and YOUR ship explodes!
 #  5. Whoever has no ships left loses.
+#
+#  The main menu plays a CPU vs CPU game in the background.
+#  The CPU player's brain is in the "CPU PLAYER" section.
 # ===========================================================
 extends Node2D
 
@@ -27,6 +30,7 @@ const PENCIL = Color("3b3b40")
 const KNOCKED_OUT = Color("a3a3a3")
 
 # --- What's happening in the game right now ---
+var mode = "menu"       # "menu" = CPU vs CPU behind the menu, "1p" = you vs CPU, "2p" = two players
 var phase = "place"     # "place" = putting ships down, "battle" = flicking
 var ships = []          # each ship: {"team": 0 or 1, "pos": Vector2, "alive": true}
 var marks = []          # pencil lines already on the paper
@@ -40,14 +44,34 @@ var laser = {}          # Paper Moon's laser blasting a ship that hit it
 var sketches = []       # faint space doodles on the paper
 var game_over = false
 var time = 0.0
+var cpu_timer = 0.0     # CPU waits a moment before each move
+var cpu_aim = {}        # the shot the CPU is lining up
+var demo_timer = 0.0    # menu background: pause before the next game
+var demo_stuck = 0      # menu background: CPU turns in a row with no possible hit
 
 var info_label: Label
 var restart_button: Button
+var menu_button: Button
+var corner_menu_button: Button
+var menu: Control
 
 
 func _ready():
 	_build_ui()
+	_build_menu()
+	_start_mode("menu")
+
+
+func _start_mode(new_mode):
+	mode = new_mode
+	menu.visible = mode == "menu"
+	info_label.visible = mode != "menu"
+	corner_menu_button.visible = mode != "menu"
 	_new_game()
+
+
+func _is_cpu(team):
+	return mode == "menu" or (mode == "1p" and team == 1)
 
 
 func _new_game():
@@ -60,9 +84,14 @@ func _new_game():
 	shot = {}
 	dragging_ship = -1
 	game_over = false
+	laser = {}
+	cpu_aim = {}
+	demo_stuck = 0
 	restart_button.visible = false
+	menu_button.visible = false
 	_make_sketches()
 	_say_place_message()
+	_cpu_wait()
 
 
 func _process(delta):
@@ -81,10 +110,17 @@ func _process(delta):
 		shot["progress"] += delta / Rules.SHOT_TIME
 		if shot["progress"] >= 1.0:
 			_finish_shot()
+	_run_cpu(delta)
+	if mode == "menu" and game_over:
+		demo_timer -= delta
+		if demo_timer <= 0:
+			_new_game()
 	queue_redraw()
 
 
 func _unhandled_input(event):
+	if mode == "menu" or _is_cpu(turn):
+		return
 	if game_over or not shot.is_empty() or not laser.is_empty():
 		return
 	var mouse = get_global_mouse_position()
@@ -127,11 +163,21 @@ func _try_place(point):
 		phase = "battle"
 		turn = 0
 		_say("Battle! " + Rules.TEAM_NAMES[turn] + "'s turn: drag from a ship and let go!")
+	_cpu_wait()
 
 
 func _say_place_message():
+	if _is_cpu(turn):
+		_say(_team_label(turn) + " is placing ships...")
+		return
 	var left = Rules.SHIPS_PER_TEAM - _ships_left(turn)
 	_say(Rules.TEAM_NAMES[turn] + ": click in your box to place a ship (%d left)" % left)
+
+
+func _team_label(team):
+	if mode == "1p" and team == 1:
+		return Rules.TEAM_NAMES[team] + " (CPU)"
+	return Rules.TEAM_NAMES[team]
 
 
 # -----------------------------------------------------------
@@ -152,9 +198,13 @@ func _flick(index, release_point):
 	if pull.length() < 10:
 		return   # barely moved: doesn't count, try again
 	var length = clamp(pull.length() * Rules.FLICK_POWER, Rules.MIN_SHOT, Rules.MAX_SHOT)
-	var path = _shot_path(start, pull.normalized(), length)
+	_fire(index, pull.normalized(), length)
+
+
+func _fire(index, direction, length):
+	var path = _shot_path(ships[index]["pos"], direction, length)
 	shot = {"points": path["points"], "hit_station": path["hit_station"],
-			"team": turn, "shooter": index, "progress": 0.0}
+			"team": ships[index]["team"], "shooter": index, "progress": 0.0}
 
 
 # Follows the line across the paper. It bounces off the edges
@@ -232,23 +282,14 @@ func _finish_shot():
 	shots_fired += 1
 
 	# Every enemy ship the line crosses explodes.
-	var hits = 0
-	for i in ships.size():
-		var s = ships[i]
-		if not s["alive"] or i == shooter:
-			continue
-		if s["team"] == team and not Rules.FRIENDLY_FIRE:
-			continue
-		for k in range(points.size() - 1):
-			var closest = Geometry2D.get_closest_point_to_segment(s["pos"], points[k], points[k + 1])
-			if closest.distance_to(s["pos"]) < Rules.HIT_RADIUS:
-				_explode(i)
-				hits += 1
-				break
+	var hit_list = _ships_hit(points, team, shooter)
+	for i in hit_list:
+		_explode(i)
+	var hits = hit_list.size()
 
 	var news = "Miss! "
 	if hit_station:
-		news = "You hit " + Rules.STATION_NAME + "! Your ship exploded! "
+		news = _team_label(team) + " hit " + Rules.STATION_NAME + "! Ship exploded! "
 	elif hits == 1:
 		news = "HIT! "
 	elif hits == 2:
@@ -259,10 +300,27 @@ func _finish_shot():
 	# Hit Paper Moon? Its eye fires a laser and YOUR ship explodes!
 	if hit_station:
 		laser = {"target": shooter, "team": team, "news": news, "age": 0.0}
-		_say("You hit " + Rules.STATION_NAME + "! Uh oh...")
+		_say(_team_label(team) + " hit " + Rules.STATION_NAME + "! Uh oh...")
 		return
 
 	_end_turn(team, news)
+
+
+# Which ships a line crosses (not the shooter, and not teammates unless FRIENDLY_FIRE).
+func _ships_hit(points, team, shooter):
+	var hit_list = []
+	for i in ships.size():
+		var s = ships[i]
+		if not s["alive"] or i == shooter:
+			continue
+		if s["team"] == team and not Rules.FRIENDLY_FIRE:
+			continue
+		for k in range(points.size() - 1):
+			var closest = Geometry2D.get_closest_point_to_segment(s["pos"], points[k], points[k + 1])
+			if closest.distance_to(s["pos"]) < Rules.HIT_RADIUS:
+				hit_list.append(i)
+				break
+	return hit_list
 
 
 func _end_turn(team, news):
@@ -270,30 +328,132 @@ func _end_turn(team, news):
 	var red_left = _ships_left(1)
 	if blue_left == 0 or red_left == 0:
 		game_over = true
-		restart_button.visible = true
+		demo_timer = Rules.DEMO_RESTART_TIME
+		if mode != "menu":
+			restart_button.visible = true
+			menu_button.visible = true
 		if blue_left == 0 and red_left == 0:
 			_say(news + "Everyone exploded. It's a tie!")
 		elif red_left == 0:
-			_say(news + Rules.TEAM_NAMES[0] + " WINS!")
+			_say(news + _team_label(0) + " WINS!")
+		elif mode == "1p":
+			_say(news + "The CPU wins. Try again!")
 		else:
-			_say(news + Rules.TEAM_NAMES[1] + " WINS!")
+			_say(news + _team_label(1) + " WINS!")
 		return
 
 	turn = 1 - team
-	_say(news + Rules.TEAM_NAMES[turn] + "'s turn.")
+	if _is_cpu(turn):
+		_say(news + _team_label(turn) + " is aiming...")
+	else:
+		_say(news + Rules.TEAM_NAMES[turn] + "'s turn.")
+	_cpu_wait()
 
 
-func _explode(index):
-	ships[index]["alive"] = false
-	explosions.append({"pos": ships[index]["pos"], "color": Rules.TEAM_COLORS[ships[index]["team"]], "age": 0.0})
+# -----------------------------------------------------------
+#  CPU PLAYER
+#  The CPU tries lots of directions from each of its ships,
+#  follows each line (with its bounce), and picks one that
+#  hits an enemy without touching Paper Moon, aiming at the
+#  middle of the safest opening. Then it wobbles
+#  its aim a little (CPU_AIM_ERROR) so it can miss.
+# -----------------------------------------------------------
+
+func _cpu_wait():
+	cpu_timer = Rules.CPU_THINK_TIME * (0.5 if mode == "menu" else 1.0)
 
 
-func _ships_left(team):
-	var count = 0
-	for s in ships:
-		if s["alive"] and s["team"] == team:
-			count += 1
-	return count
+func _run_cpu(delta):
+	if game_over or not _is_cpu(turn) or not shot.is_empty() or not laser.is_empty():
+		return
+	if not cpu_aim.is_empty():
+		cpu_aim["age"] += delta
+		if cpu_aim["age"] >= Rules.CPU_AIM_TIME:
+			var aim = cpu_aim
+			cpu_aim = {}
+			_fire(aim["ship"], aim["direction"], Rules.MAX_SHOT)
+		return
+	cpu_timer -= delta
+	if cpu_timer > 0:
+		return
+	if phase == "place":
+		_cpu_place()
+	else:
+		_cpu_pick_shot()
+
+
+func _cpu_place():
+	var zone = Rules.PLACE_ZONES[turn]
+	for attempt in 200:
+		var spot = zone.position + Vector2(randf() * zone.size.x, randf() * zone.size.y)
+		var ok = true
+		for s in ships:
+			if s["pos"].distance_to(spot) < Rules.MIN_SHIP_GAP:
+				ok = false
+		if ok:
+			_try_place(spot)
+			cpu_timer = Rules.CPU_PLACE_TIME
+			return
+
+
+func _cpu_pick_shot():
+	# Try every direction (1 degree apart) from every CPU ship and score it:
+	#   +10 for each enemy it would hit, -100 if it would hit Paper Moon.
+	var steps = 360
+	var best_score = -1000
+	var scores = {}
+	for i in ships.size():
+		var s = ships[i]
+		if not s["alive"] or s["team"] != turn:
+			continue
+		var row = []
+		for step in steps:
+			var direction = Vector2.RIGHT.rotated(TAU * step / steps)
+			var path = _shot_path(s["pos"], direction, Rules.MAX_SHOT)
+			var score = -100
+			if not path["hit_station"]:
+				score = _ships_hit(path["points"], turn, i).size() * 10
+			row.append(score)
+			best_score = max(best_score, score)
+		scores[i] = row
+
+	# Find every run of best-scoring directions in a row. Aiming at the
+	# middle of the widest run is the safest shot.
+	var runs = []
+	for i in scores:
+		var row = scores[i]
+		var k = 0
+		while k < steps:
+			if row[k] == best_score:
+				var j = k
+				while j + 1 < steps and row[j + 1] == best_score:
+					j += 1
+				runs.append({"ship": i, "width": j - k + 1, "middle": (k + j) / 2.0})
+				k = j + 1
+			else:
+				k += 1
+	if runs.is_empty():
+		_end_turn(turn, "")
+		return
+
+	var pick = runs[randi() % runs.size()]
+	if best_score > 0:
+		demo_stuck = 0
+		for r in runs:
+			if r["width"] > pick["width"]:
+				pick = r
+	else:
+		# No hit is possible right now. In the menu background, start a new game
+		# instead of watching both sides miss forever.
+		demo_stuck += 1
+		if mode == "menu" and demo_stuck >= Rules.DEMO_STUCK_TURNS:
+			game_over = true
+			demo_timer = 1.0
+			return
+
+	var angle = TAU * pick["middle"] / steps
+	angle += deg_to_rad(randf_range(-Rules.CPU_AIM_ERROR, Rules.CPU_AIM_ERROR))
+	cpu_aim = {"ship": pick["ship"], "direction": Vector2.RIGHT.rotated(angle), "age": 0.0}
 
 
 # -----------------------------------------------------------
@@ -327,6 +487,13 @@ func _draw():
 		for s in ships:
 			if s["alive"] and s["team"] == turn:
 				draw_arc(s["pos"], Rules.PICK_RADIUS, 0, TAU, 40, glow, 3.0, true)
+
+	# The CPU lining up its shot
+	if not cpu_aim.is_empty():
+		var from = ships[cpu_aim["ship"]]["pos"]
+		var pull = min(cpu_aim["age"] / Rules.CPU_AIM_TIME, 1.0) * 140.0
+		draw_line(from, from + cpu_aim["direction"] * pull, Color(0, 0, 0, 0.3), 2.0, true)
+		draw_circle(from + cpu_aim["direction"] * pull, 6, Color(0, 0, 0, 0.3))
 
 	# The aim line while you drag
 	if dragging_ship != -1:
@@ -560,13 +727,107 @@ func _build_ui():
 	add_child(info_label)
 
 
-	restart_button = Button.new()
-	restart_button.text = "Play again"
-	restart_button.size = Vector2(200, 52)
-	restart_button.position = Vector2(Rules.BOARD_SIZE.x / 2 - 100, Rules.BOARD_SIZE.y - 70)
-	restart_button.add_theme_font_size_override("font_size", 24)
+	restart_button = _paper_button("Play again", 24)
+	restart_button.size = Vector2(200, 56)
+	restart_button.position = Vector2(Rules.BOARD_SIZE.x / 2 - 215, Rules.BOARD_SIZE.y - 76)
 	restart_button.pressed.connect(_new_game)
 	add_child(restart_button)
+
+	menu_button = _paper_button("Main menu", 24)
+	menu_button.size = Vector2(200, 56)
+	menu_button.position = Vector2(Rules.BOARD_SIZE.x / 2 + 15, Rules.BOARD_SIZE.y - 76)
+	menu_button.pressed.connect(_start_mode.bind("menu"))
+	add_child(menu_button)
+
+	corner_menu_button = _paper_button("Menu", 18)
+	corner_menu_button.size = Vector2(80, 36)
+	corner_menu_button.position = Vector2(Rules.BOARD_SIZE.x - 92, 10)
+	corner_menu_button.pressed.connect(_start_mode.bind("menu"))
+	add_child(corner_menu_button)
+
+
+# The main menu: a paper card with the title and two buttons.
+# The CPU vs CPU game keeps playing behind it.
+func _build_menu():
+	menu = Control.new()
+	menu.size = Rules.BOARD_SIZE
+	menu.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(menu)
+
+	var haze = ColorRect.new()   # fades the battle behind the menu a little
+	haze.size = Rules.BOARD_SIZE
+	haze.color = Color(PAPER.r, PAPER.g, PAPER.b, 0.35)
+	haze.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	menu.add_child(haze)
+
+	var card = PanelContainer.new()
+	var style = StyleBoxFlat.new()
+	style.bg_color = Color(PAPER.r, PAPER.g, PAPER.b, 0.93)
+	style.border_color = PENCIL
+	style.set_border_width_all(4)
+	style.set_corner_radius_all(14)
+	style.set_content_margin_all(28)
+	style.shadow_color = Color(0, 0, 0, 0.25)
+	style.shadow_size = 10
+	style.shadow_offset = Vector2(6, 8)
+	card.add_theme_stylebox_override("panel", style)
+	card.custom_minimum_size = Vector2(620, 0)
+	var center = CenterContainer.new()   # keeps the card in the middle of the paper
+	center.size = Rules.BOARD_SIZE
+	center.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	menu.add_child(center)
+	center.add_child(card)
+
+	var column = VBoxContainer.new()
+	column.add_theme_constant_override("separation", 16)
+	card.add_child(column)
+
+	var title = Label.new()
+	title.text = Rules.GAME_TITLE
+	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	title.add_theme_font_size_override("font_size", 96)
+	title.add_theme_color_override("font_color", PENCIL)
+	title.add_theme_color_override("font_shadow_color", Color(0, 0, 0, 0.2))
+	title.add_theme_constant_override("shadow_offset_x", 4)
+	title.add_theme_constant_override("shadow_offset_y", 4)
+	column.add_child(title)
+
+	var tagline = Label.new()
+	tagline.text = Rules.TAGLINE
+	tagline.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	tagline.add_theme_font_size_override("font_size", 26)
+	tagline.add_theme_color_override("font_color", Color("6b6b72"))
+	column.add_child(tagline)
+
+	var one = _paper_button("1 Player vs CPU", 32)
+	one.custom_minimum_size = Vector2(0, 72)
+	one.pressed.connect(_start_mode.bind("1p"))
+	column.add_child(one)
+
+	var two = _paper_button("2 Players", 32)
+	two.custom_minimum_size = Vector2(0, 72)
+	two.pressed.connect(_start_mode.bind("2p"))
+	column.add_child(two)
+
+
+
+# A button that looks like a card of paper with a pencil outline.
+func _paper_button(text, font_size):
+	var button = Button.new()
+	button.text = text
+	button.add_theme_font_size_override("font_size", font_size)
+	for state in ["font_color", "font_hover_color", "font_pressed_color", "font_focus_color"]:
+		button.add_theme_color_override(state, PENCIL)
+	var looks = {"normal": Color("ffffff"), "hover": Color("e8f1fb"), "pressed": Color("d4e6f3"), "focus": Color("ffffff")}
+	for state in looks:
+		var box = StyleBoxFlat.new()
+		box.bg_color = looks[state]
+		box.border_color = PENCIL
+		box.set_border_width_all(3)
+		box.set_corner_radius_all(10)
+		box.set_content_margin_all(8)
+		button.add_theme_stylebox_override(state, box)
+	return button
 
 
 func _say(text):
