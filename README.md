@@ -3,13 +3,13 @@
 A 2-player pencil-flick space battle on notebook paper, with origami ships. Made with Godot by Dashiell and Dad, using only free, open-source tools and original art.
 
 ## How to play
-- **Blue Squadron** (paper airplanes) plays on the left. **Red Squadron** (folded paper birds) plays on the right. The **Fold Fortress**, a spiky origami battle station, sits in the middle and blocks every straight shot.
+- **Blue Squadron** (paper airplanes) plays on the left. **Red Squadron** (folded paper birds) plays on the right. **Paper Moon**, the battle station, sits in the middle and blocks every straight shot.
 - **Place your ships:** Blue clicks three times inside the blue box, then Red does the same in the red box.
 - **Flick:** on your turn, press on one of your ships, drag the way you want to shoot, and let go. The line goes exactly where you aim. Drag farther for a longer line.
-- **Bounce:** lines bounce off the edge of the paper one time. That's how you get around the fortress!
+- **Bounce:** lines bounce off the edge of the paper one time. That's how you get around Paper Moon!
 - **Any enemy ship the line crosses explodes.** Lines pass right over your own ships.
 - **Miss?** It doesn't count, and your turn is over.
-- **Hit the Fold Fortress?** The ship that shot explodes!
+- **Hit Paper Moon?** The ship that shot explodes!
 - Whoever has no ships left loses.
 - Old pencil lines fade a little more each turn, and the paper gets new space doodles every game.
 
@@ -44,8 +44,9 @@ If you upgrade Godot, change `GODOT_VERSION` in `.github/workflows/publish-game.
 | Turn friendly fire on | `scripts/rules.gd` | Set `FRIENDLY_FIRE = true` |
 | Make old lines fade faster | `scripts/rules.gd` | Lower `LINE_FADE` |
 | Draw new space doodles | `scripts/main.gd` | Find `_draw_sketches()` |
-| Make the fortress bigger or smaller | `scripts/rules.gd` | Change `STATION_RADIUS` |
+| Make Paper Moon bigger or smaller | `scripts/rules.gd` | Change `STATION_RADIUS` |
 | Rename teams or the station | `scripts/rules.gd` | Change `TEAM_NAMES` or `STATION_NAME` |
+| Change Paper Moon's picture | `art/paper_moon.png` | Swap in a new square picture with a see-through background |
 | Fold a new ship | `scripts/ship_shapes.gd` | Move the corner points, or change a `shade` |
 
 ## Ideas for later
@@ -57,4 +58,4 @@ If you upgrade Godot, change `GODOT_VERSION` in `.github/workflows/publish-game.
 
 ## Credits
 - Engine: Godot (MIT license)
-- Art: original origami-style shapes drawn in code for this project
+- Art: origami-style ships drawn in code for this project; Paper Moon picture supplied by Andrew

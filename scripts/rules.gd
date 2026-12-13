@@ -19,11 +19,9 @@ const MIN_SHIP_GAP = 80      # ships can't be placed closer than this
 
 # --- The station in the middle ---
 # Hit it and YOUR ship explodes!
-const STATION_NAME = "Fold Fortress"
+const STATION_NAME = "Paper Moon"
 const STATION_POS = Vector2(640, 360)
 const STATION_RADIUS = 260
-const STATION_COLOR = Color("5d6170")
-const STATION_CORE = Color("ff3b2f")
 
 # --- Ships ---
 const SHIP_SCALE = 1.2       # make ships bigger or smaller

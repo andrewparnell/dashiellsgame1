@@ -10,13 +10,15 @@
 #     where you aim. Drag farther for a longer line.
 #  3. Lines bounce off the edge of the paper one time.
 #  4. Any enemy ship the line crosses explodes.
-#     Hit the fortress in the middle, and YOUR ship explodes!
+#     Hit Paper Moon in the middle, and YOUR ship explodes!
 #  5. Whoever has no ships left loses.
 # ===========================================================
 extends Node2D
 
 const Rules = preload("res://scripts/rules.gd")
 const Shapes = preload("res://scripts/ship_shapes.gd")
+const STATION_PICTURE = preload("res://art/paper_moon.png")
+const STATION_BALL_FRACTION = 0.99   # how much of the picture's width is the ball
 
 const PAPER = Color("fbf8ef")
 const GRID = Color("d4e6f3")
@@ -148,7 +150,7 @@ func _flick(index, release_point):
 
 
 # Follows the line across the paper. It bounces off the edges
-# (up to Rules.BOUNCES times) and stops if it hits the fortress.
+# (up to Rules.BOUNCES times) and stops if it hits Paper Moon.
 func _shot_path(start, direction, length):
 	var points = [start]
 	var pos = start
@@ -194,7 +196,7 @@ func _wall_ahead(pos, dir):
 	return {"distance": max(best, 0.0), "normal": normal}
 
 
-# If the line runs into the fortress, it stops there.
+# If the line runs into Paper Moon, it stops there.
 func _stop_at_station(a, b):
 	var d = b - a
 	if d.length() < 0.001:
@@ -236,13 +238,13 @@ func _finish_shot():
 				hits += 1
 				break
 
-	# Hit the fortress? Your own ship explodes!
+	# Hit Paper Moon? Your own ship explodes!
 	if hit_station:
 		_explode(shooter)
 
 	var news = "Miss! "
 	if hit_station:
-		news = "You hit the " + Rules.STATION_NAME + "! Your ship exploded! "
+		news = "You hit " + Rules.STATION_NAME + "! Your ship exploded! "
 	elif hits == 1:
 		news = "HIT! "
 	elif hits == 2:
@@ -371,71 +373,13 @@ func _part_of_path(points, fraction):
 	return out
 
 
-# The Fold Fortress: a folded paper ball with spiky armor and a glowing core.
+# Paper Moon: the station picture, drawn so the ball matches STATION_RADIUS.
 func _draw_station():
 	var c = Rules.STATION_POS
 	var r = Rules.STATION_RADIUS
-	var base = Rules.STATION_COLOR
-	var light = Vector2(-1, -1).normalized()
-
-	draw_circle(c + Vector2(10, 12), r * 0.84, Color(0, 0, 0, 0.18))   # shadow
-
-	# spiky folded armor around the edge
-	var spikes = 16
-	for i in spikes:
-		var a0 = TAU * i / spikes
-		var a1 = TAU * (i + 0.5) / spikes
-		var a2 = TAU * (i + 1) / spikes
-		var base0 = c + Vector2.RIGHT.rotated(a0) * r * 0.80
-		var tip = c + Vector2.RIGHT.rotated(a1) * r
-		var base1 = c + Vector2.RIGHT.rotated(a2) * r * 0.80
-		var mid = c + Vector2.RIGHT.rotated(a1) * r * 0.80
-		var facing = Vector2.RIGHT.rotated(a1).dot(light)
-		_draw_facet(PackedVector2Array([base0, tip, mid]), _shaded(base, 0.15 + facing * 0.25), base.darkened(0.5))
-		_draw_facet(PackedVector2Array([mid, tip, base1]), _shaded(base, -0.15 + facing * 0.25), base.darkened(0.5))
-
-	# the folded ball
-	var outer = []
-	for i in 16:
-		outer.append(c + Vector2.RIGHT.rotated(TAU * i / 16.0) * r * 0.82)
-	var middle = []
-	for i in 8:
-		middle.append(c + Vector2.RIGHT.rotated(TAU * (i * 2 + 1) / 16.0) * r * 0.55)
-	var inner = []
-	for i in 8:
-		inner.append(c + Vector2.RIGHT.rotated(TAU * i / 8.0) * r * 0.28)
-
-	var facets = []
-	for i in 8:
-		var o0 = outer[i * 2]
-		var o1 = outer[i * 2 + 1]
-		var o2 = outer[(i * 2 + 2) % 16]
-		var m0 = middle[i]
-		var m1 = middle[(i + 1) % 8]
-		facets.append([o0, o1, m0])
-		facets.append([o1, o2, m0])
-		facets.append([m0, o2, m1])
-		facets.append([inner[i], m0, inner[(i + 1) % 8]])
-		facets.append([m0, m1, inner[(i + 1) % 8]])
-	for k in facets.size():
-		var pts = facets[k]
-		var center = (pts[0] + pts[1] + pts[2]) / 3.0
-		var shade = (center - c).normalized().dot(light) * 0.35 * ((center - c).length() / r)
-		shade += 0.05 if k % 2 == 0 else -0.05
-		_draw_facet(PackedVector2Array(pts), _shaded(base, shade), base.darkened(0.45))
-
-	# glowing core
-	var glow = Rules.STATION_CORE
-	var pulse = 0.5 + 0.5 * sin(time * 2.5)
-	for i in 4:
-		glow.a = (0.10 + 0.05 * pulse) * (4 - i)
-		draw_circle(c, r * (0.30 - i * 0.05), glow)
-	var core = []
-	for i in 8:
-		core.append(c + Vector2.RIGHT.rotated(TAU * i / 8.0 + PI / 8.0) * r * 0.14)
-	for i in 8:
-		var col = _shaded(Rules.STATION_CORE, 0.25 if i % 2 == 0 else -0.15)
-		_draw_facet(PackedVector2Array([c, core[i], core[(i + 1) % 8]]), col, Rules.STATION_CORE.darkened(0.5))
+	draw_circle(c + Vector2(10, 12), r * 0.98, Color(0, 0, 0, 0.18))   # shadow
+	var size = Vector2(r, r) * 2.0 / STATION_BALL_FRACTION
+	draw_texture_rect(STATION_PICTURE, Rect2(c - size / 2.0, size), false)
 
 
 func _draw_ship(s):
@@ -593,11 +537,11 @@ func _build_ui():
 
 	var station_label = Label.new()
 	station_label.text = Rules.STATION_NAME
-	station_label.position = Rules.STATION_POS + Vector2(-100, Rules.STATION_RADIUS * 0.40)
+	station_label.position = Rules.STATION_POS + Vector2(-100, Rules.STATION_RADIUS + 4)
 	station_label.size = Vector2(200, 30)
 	station_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	station_label.add_theme_font_size_override("font_size", 20)
-	station_label.add_theme_color_override("font_color", Color("f2f2f2"))
+	station_label.add_theme_color_override("font_color", Color("3b3b40"))
 	station_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(station_label)
 
