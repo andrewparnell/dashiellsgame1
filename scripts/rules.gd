@@ -11,7 +11,15 @@ const TAGLINE = "Flick it. Bounce it. Blast it!"
 const CPU_THINK_TIME = 0.9   # seconds the CPU waits before aiming
 const CPU_AIM_TIME = 0.6     # seconds it spends lining up the shot
 const CPU_PLACE_TIME = 0.35  # seconds between placing each ship
-const CPU_AIM_ERROR = 2.0    # how shaky the CPU's aim is (0 = perfect, bigger = easier to beat)
+# How good each CPU level is:
+#   aim_error: how shaky its aim is, in degrees (0 = perfect)
+#   smart: chance it looks for a hit (1.0 = always, 0.5 = half the time)
+const CPU_LEVELS = {
+	"Easy":   {"aim_error": 7.0, "smart": 0.45},
+	"Medium": {"aim_error": 3.0, "smart": 0.85},
+	"Hard":   {"aim_error": 0.8, "smart": 1.0},
+}
+const DEMO_LEVEL = "Hard"    # the menu's background game
 const DEMO_RESTART_TIME = 2.5   # menu background: seconds before a new game starts
 const DEMO_STUCK_TURNS = 4      # menu background: restart if nobody can hit anybody for this many turns
 

@@ -37,6 +37,7 @@ const KNOCKED_OUT = Color("a3a3a3")
 
 # --- What's happening in the game right now ---
 var mode = "menu"       # "menu" = CPU vs CPU behind the menu, "1p" = you vs CPU, "2p" = two players
+var cpu_level = "Medium"   # "Easy", "Medium" or "Hard" (see CPU_LEVELS in rules.gd)
 var phase = "place"     # "place" = putting ships down, "battle" = flicking
 var ships = []          # each ship: {"team": 0 or 1, "pos": Vector2, "alive": true}
 var marks = []          # pencil lines already on the paper
@@ -75,8 +76,10 @@ func _ready():
 	_start_mode("menu")
 
 
-func _start_mode(new_mode):
+func _start_mode(new_mode, level = ""):
 	mode = new_mode
+	if level != "":
+		cpu_level = level
 	menu.visible = mode == "menu"
 	info_label.visible = mode != "menu"
 	corner_menu_button.visible = mode != "menu"
@@ -192,7 +195,7 @@ func _say_place_message():
 
 func _team_label(team):
 	if mode == "1p" and team == 1:
-		return Rules.TEAM_NAMES[team] + " (CPU)"
+		return Rules.TEAM_NAMES[team] + " (CPU " + cpu_level + ")"
 	return Rules.TEAM_NAMES[team]
 
 
@@ -374,7 +377,8 @@ func _end_turn(team, news):
 #  follows each line (with its bounce), and picks one that
 #  hits an enemy without touching Paper Moon, aiming at the
 #  middle of the safest opening. Then it wobbles
-#  its aim a little (CPU_AIM_ERROR) so it can miss.
+#  its aim a little so it can miss.
+#  Easy, Medium and Hard are set up in CPU_LEVELS in rules.gd.
 # -----------------------------------------------------------
 
 func _cpu_wait():
@@ -435,16 +439,27 @@ func _cpu_pick_shot():
 			best_score = max(best_score, score)
 		scores[i] = row
 
-	# Find every run of best-scoring directions in a row. Aiming at the
+	# How good is this CPU? (The menu background always plays at DEMO_LEVEL.)
+	var level = Rules.CPU_LEVELS[Rules.DEMO_LEVEL if mode == "menu" else cpu_level]
+
+	# A less "smart" CPU sometimes doesn't look for a hit and just
+	# takes any safe shot.
+	var target = best_score
+	if best_score > 0 and randf() > level["smart"]:
+		for i in scores:
+			if scores[i].has(0):
+				target = 0
+
+	# Find every run of target-scoring directions in a row. Aiming at the
 	# middle of the widest run is the safest shot.
 	var runs = []
 	for i in scores:
 		var row = scores[i]
 		var k = 0
 		while k < steps:
-			if row[k] == best_score:
+			if row[k] == target:
 				var j = k
-				while j + 1 < steps and row[j + 1] == best_score:
+				while j + 1 < steps and row[j + 1] == target:
 					j += 1
 				runs.append({"ship": i, "width": j - k + 1, "middle": (k + j) / 2.0})
 				k = j + 1
@@ -455,11 +470,12 @@ func _cpu_pick_shot():
 		return
 
 	var pick = runs[randi() % runs.size()]
-	if best_score > 0:
-		demo_stuck = 0
+	if target > 0:
 		for r in runs:
 			if r["width"] > pick["width"]:
 				pick = r
+	if best_score > 0:
+		demo_stuck = 0
 	else:
 		# No hit is possible right now. In the menu background, start a new game
 		# instead of watching both sides miss forever.
@@ -470,7 +486,7 @@ func _cpu_pick_shot():
 			return
 
 	var angle = TAU * pick["middle"] / steps
-	angle += deg_to_rad(randf_range(-Rules.CPU_AIM_ERROR, Rules.CPU_AIM_ERROR))
+	angle += deg_to_rad(randf_range(-level["aim_error"], level["aim_error"]))
 	cpu_aim = {"ship": pick["ship"], "direction": Vector2.RIGHT.rotated(angle), "age": 0.0}
 
 
@@ -845,10 +861,22 @@ func _build_menu():
 	tagline.add_theme_color_override("font_color", Color("6b6b72"))
 	column.add_child(tagline)
 
-	var one = _paper_button("1 Player vs CPU", 32)
-	one.custom_minimum_size = Vector2(0, 72)
-	one.pressed.connect(_start_mode.bind("1p"))
-	column.add_child(one)
+	var one_label = Label.new()
+	one_label.text = "1 Player vs CPU"
+	one_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	one_label.add_theme_font_size_override("font_size", 30)
+	one_label.add_theme_color_override("font_color", PENCIL)
+	column.add_child(one_label)
+
+	var levels_row = HBoxContainer.new()
+	levels_row.add_theme_constant_override("separation", 12)
+	column.add_child(levels_row)
+	for level_name in ["Easy", "Medium", "Hard"]:
+		var level_button = _paper_button(level_name, 28)
+		level_button.custom_minimum_size = Vector2(0, 64)
+		level_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		level_button.pressed.connect(_start_mode.bind("1p", level_name))
+		levels_row.add_child(level_button)
 
 	var two = _paper_button("2 Players", 32)
 	two.custom_minimum_size = Vector2(0, 72)
