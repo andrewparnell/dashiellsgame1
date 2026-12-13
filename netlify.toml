@@ -1,0 +1,3 @@
+# Netlify serves the exported web build from build/web
+[build]
+  publish = "build/web"
