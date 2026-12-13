@@ -9,7 +9,7 @@ A 2-player pencil-flick space battle on notebook paper, with origami ships. Made
 - **Bounce:** lines bounce off the edge of the paper one time. That's how you get around Paper Moon!
 - **Any enemy ship the line crosses explodes.** Lines pass right over your own ships.
 - **Miss?** It doesn't count, and your turn is over.
-- **Hit Paper Moon?** The ship that shot explodes!
+- **Hit Paper Moon?** Its eye fires a laser and blasts the ship that shot!
 - Whoever has no ships left loses.
 - Old pencil lines fade a little more each turn, and the paper gets new space doodles every game.
 
@@ -44,7 +44,8 @@ If you upgrade Godot, change `GODOT_VERSION` in `.github/workflows/publish-game.
 | Turn friendly fire on | `scripts/rules.gd` | Set `FRIENDLY_FIRE = true` |
 | Make old lines fade faster | `scripts/rules.gd` | Lower `LINE_FADE` |
 | Draw new space doodles | `scripts/main.gd` | Find `_draw_sketches()` |
-| Make Paper Moon bigger or smaller | `scripts/rules.gd` | Change `STATION_RADIUS` |
+| Make Paper Moon bigger or smaller | `scripts/rules.gd` | Change `STATION_RADIUS` and `STATION_HIT_RADIUS` together |
+| Change the laser | `scripts/rules.gd` | Edit `LASER_COLOR` or `LASER_TIME` |
 | Rename teams or the station | `scripts/rules.gd` | Change `TEAM_NAMES` or `STATION_NAME` |
 | Change Paper Moon's picture | `art/paper_moon.png` | Swap in a new square picture with a see-through background |
 | Change a ship's picture | `art/blue_ship.png`, `art/red_ship.png` | Swap in a picture with a see-through background (Blue's should point right) |

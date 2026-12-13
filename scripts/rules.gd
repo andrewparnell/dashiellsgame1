@@ -14,18 +14,22 @@ const BOARD_SIZE = Vector2(1280, 720)
 # Where each team may place its ships at the start (x, y, width, height).
 # These boxes are set up so the station blocks every straight shot.
 # You have to bounce shots off the walls!
-const PLACE_ZONES = [Rect2(90, 110, 190, 500), Rect2(1000, 110, 190, 500)]
+const PLACE_ZONES = [Rect2(90, 130, 190, 460), Rect2(1000, 130, 190, 460)]
 const MIN_SHIP_GAP = 95      # ships can't be placed closer than this
 
 # --- The station in the middle ---
-# Hit it and YOUR ship explodes!
+# Hit it and its eye fires a laser that blows up YOUR ship!
 const STATION_NAME = "Paper Moon"
 const STATION_POS = Vector2(640, 360)
-const STATION_RADIUS = 260
+const STATION_RADIUS = 247        # how big the picture is drawn
+const STATION_HIT_RADIUS = 236    # lines stop when they touch this circle
+const STATION_EYE = Vector2(-0.51, -0.46)   # where the eye is (part of the radius)
+const LASER_COLOR = Color("8f7dff")
+const LASER_TIME = 0.9            # seconds the laser fires before the ship explodes
 
 # --- Ships ---
 const SHIP_SIZE = 100        # how big the ship pictures are
-const HIT_RADIUS = 34        # how close the pencil line must pass to hit
+const HIT_RADIUS = 40        # how close the pencil line must pass to hit
 const PICK_RADIUS = 45       # how close you must click to grab your ship
 const FRIENDLY_FIRE = false  # false = lines pass right over your own ships
 const EXPLOSION_TIME = 0.8   # seconds the explosion lasts

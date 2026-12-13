@@ -36,6 +36,7 @@ var dragging_ship = -1  # which ship is being flicked (-1 = none)
 var drag_point = Vector2.ZERO
 var shot = {}           # the line being drawn right now
 var explosions = []     # paper bits flying out of exploded ships
+var laser = {}          # Paper Moon's laser blasting a ship that hit it
 var sketches = []       # faint space doodles on the paper
 var game_over = false
 var time = 0.0
@@ -69,6 +70,13 @@ func _process(delta):
 	for e in explosions:
 		e["age"] += delta
 	explosions = explosions.filter(func(e): return e["age"] < Rules.EXPLOSION_TIME)
+	if not laser.is_empty():
+		laser["age"] += delta
+		if laser["age"] >= Rules.LASER_TIME:
+			var done = laser
+			laser = {}
+			_explode(done["target"])
+			_end_turn(done["team"], done["news"])
 	if not shot.is_empty():
 		shot["progress"] += delta / Rules.SHOT_TIME
 		if shot["progress"] >= 1.0:
@@ -77,7 +85,7 @@ func _process(delta):
 
 
 func _unhandled_input(event):
-	if game_over or not shot.is_empty():
+	if game_over or not shot.is_empty() or not laser.is_empty():
 		return
 	var mouse = get_global_mouse_position()
 	if phase == "place":
@@ -204,7 +212,7 @@ func _stop_at_station(a, b):
 	var f = a - Rules.STATION_POS
 	var qa = d.dot(d)
 	var qb = 2.0 * f.dot(d)
-	var qc = f.dot(f) - Rules.STATION_RADIUS * Rules.STATION_RADIUS
+	var qc = f.dot(f) - Rules.STATION_HIT_RADIUS * Rules.STATION_HIT_RADIUS
 	var check = qb * qb - 4.0 * qa * qc
 	if check < 0:
 		return b
@@ -238,10 +246,6 @@ func _finish_shot():
 				hits += 1
 				break
 
-	# Hit Paper Moon? Your own ship explodes!
-	if hit_station:
-		_explode(shooter)
-
 	var news = "Miss! "
 	if hit_station:
 		news = "You hit " + Rules.STATION_NAME + "! Your ship exploded! "
@@ -252,6 +256,16 @@ func _finish_shot():
 	elif hits > 2:
 		news = "TRIPLE HIT! "
 
+	# Hit Paper Moon? Its eye fires a laser and YOUR ship explodes!
+	if hit_station:
+		laser = {"target": shooter, "team": team, "news": news, "age": 0.0}
+		_say("You hit " + Rules.STATION_NAME + "! Uh oh...")
+		return
+
+	_end_turn(team, news)
+
+
+func _end_turn(team, news):
 	var blue_left = _ships_left(0)
 	var red_left = _ships_left(1)
 	if blue_left == 0 or red_left == 0:
@@ -303,9 +317,11 @@ func _draw():
 		_draw_ship(s)
 	for e in explosions:
 		_draw_explosion(e)
+	if not laser.is_empty():
+		_draw_laser()
 
 	# Glow around the ships you can flick this turn
-	if phase == "battle" and shot.is_empty() and not game_over:
+	if phase == "battle" and shot.is_empty() and laser.is_empty() and not game_over:
 		var glow = Rules.TEAM_COLORS[turn]
 		glow.a = 0.35 + 0.25 * sin(time * 5.0)
 		for s in ships:
@@ -374,10 +390,11 @@ func _part_of_path(points, fraction):
 
 
 # Paper Moon: the station picture, drawn so the ball matches STATION_RADIUS.
+# (Its hit circle, STATION_HIT_RADIUS, is a little smaller so lines must touch the ball.)
 func _draw_station():
 	var c = Rules.STATION_POS
 	var r = Rules.STATION_RADIUS
-	draw_circle(c + Vector2(10, 12), r * 0.98, Color(0, 0, 0, 0.18))   # shadow
+	draw_circle(c + Vector2(7, 9), r * 0.95, Color(0, 0, 0, 0.16))   # shadow
 	var size = Vector2(r, r) * 2.0 / STATION_BALL_FRACTION
 	draw_texture_rect(STATION_PICTURE, Rect2(c - size / 2.0, size), false)
 
@@ -400,6 +417,24 @@ func _draw_ship(s):
 		var p = s["pos"]
 		draw_line(p + Vector2(-30, -30), p + Vector2(30, 30), PENCIL, 4.0, true)
 		draw_line(p + Vector2(30, -30), p + Vector2(-30, 30), PENCIL, 4.0, true)
+
+
+# Paper Moon's laser: a glowing beam shoots from its eye to the ship.
+func _draw_laser():
+	var eye = Rules.STATION_POS + Rules.STATION_EYE * Rules.STATION_RADIUS
+	var target = ships[laser["target"]]["pos"]
+	var t = laser["age"] / Rules.LASER_TIME
+	var reach = min(t / 0.35, 1.0)                 # beam grows out of the eye
+	var tip = eye.lerp(target, reach)
+	var flicker = 0.85 + 0.15 * sin(time * 60.0)
+	var col = Rules.LASER_COLOR
+	draw_circle(eye, 26 * flicker, Color(col.r, col.g, col.b, 0.35))   # eye flash
+	draw_circle(eye, 12, Color(1, 1, 1, 0.9))
+	draw_line(eye, tip, Color(col.r, col.g, col.b, 0.25), 26 * flicker, true)   # outer glow
+	draw_line(eye, tip, Color(col.r, col.g, col.b, 0.6), 12 * flicker, true)
+	draw_line(eye, tip, Color(1, 1, 1, 0.95), 4, true)                       # hot white core
+	if reach >= 1.0:
+		draw_circle(target, 30 * flicker, Color(col.r, col.g, col.b, 0.5))
 
 
 # Paper scraps flying out in a circle, spinning and fading away.
@@ -524,15 +559,6 @@ func _build_ui():
 	info_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(info_label)
 
-	var station_label = Label.new()
-	station_label.text = Rules.STATION_NAME
-	station_label.position = Rules.STATION_POS + Vector2(-100, Rules.STATION_RADIUS + 4)
-	station_label.size = Vector2(200, 30)
-	station_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	station_label.add_theme_font_size_override("font_size", 20)
-	station_label.add_theme_color_override("font_color", Color("3b3b40"))
-	station_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	add_child(station_label)
 
 	restart_button = Button.new()
 	restart_button.text = "Play again"
