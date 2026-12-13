@@ -3,12 +3,15 @@
 A 2-player pencil-flick space battle on notebook paper, with origami ships. Made with Godot by Dashiell and Dad, using only free, open-source tools and original art.
 
 ## How to play
-- **Blue Squadron** (paper airplanes) starts on the left. **Red Squadron** (folded paper birds) starts on the right. **Paper Moon**, the origami station, sits in the middle.
-- Players take turns. On your turn, press on one of your ships, drag toward the enemy, and let go. That's the pencil flick. The farther you drag, the farther the line goes, and a shaky hand makes it wobble a little.
+- **Blue Squadron** (paper airplanes) plays on the left. **Red Squadron** (folded paper birds) plays on the right. The **Fold Fortress**, a spiky origami battle station, sits in the middle and blocks every straight shot.
+- **Place your ships:** Blue clicks three times inside the blue box, then Red does the same in the red box.
+- **Flick:** on your turn, press on one of your ships, drag the way you want to shoot, and let go. The line goes exactly where you aim. Drag farther for a longer line.
+- **Bounce:** lines bounce off the edge of the paper one time. That's how you get around the fortress!
 - **Any enemy ship the line crosses explodes.** Lines pass right over your own ships.
 - **Miss?** It doesn't count, and your turn is over.
-- **Hit Paper Moon?** The ship that shot explodes!
-- Blow up all 3 enemy ships to win.
+- **Hit the Fold Fortress?** The ship that shot explodes!
+- Whoever has no ships left loses.
+- Old pencil lines fade a little more each turn, and the paper gets new space doodles every game.
 
 ## Set up (one time, about 10 minutes)
 1. Download **Godot 4** (standard version, not .NET) from godotengine.org.
@@ -35,15 +38,19 @@ If you upgrade Godot, change `GODOT_VERSION` in `.github/workflows/publish-game.
 ## Dashiell's guide: change the game!
 | Want to... | Open this file | Try this |
 |---|---|---|
-| Make aiming harder or easier | `scripts/rules.gd` | Change `WOBBLE_DEGREES` (0 = perfect aim) |
+| Allow more bounces | `scripts/rules.gd` | Set `BOUNCES = 2` |
+| Change where ships can go | `scripts/rules.gd` | Edit `PLACE_ZONES` |
 | Make shots go farther | `scripts/rules.gd` | Raise `FLICK_POWER` or `MAX_SHOT` |
 | Turn friendly fire on | `scripts/rules.gd` | Set `FRIENDLY_FIRE = true` |
-| Make the station bigger | `scripts/rules.gd` | Raise `STATION_RADIUS` |
+| Make old lines fade faster | `scripts/rules.gd` | Lower `LINE_FADE` |
+| Draw new space doodles | `scripts/main.gd` | Find `_draw_sketches()` |
+| Make the fortress bigger or smaller | `scripts/rules.gd` | Change `STATION_RADIUS` |
 | Rename teams or the station | `scripts/rules.gd` | Change `TEAM_NAMES` or `STATION_NAME` |
 | Fold a new ship | `scripts/ship_shapes.gd` | Move the corner points, or change a `shade` |
 
 ## Ideas for later
 - Ships can move one space instead of shooting
+- A bounce counter: bonus points for trick shots
 - Shields: a ship survives its first hit
 - More ships, or asteroids that block lines
 - Sound effects from freesound.org, and a title screen

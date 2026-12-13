@@ -1,13 +1,17 @@
 # ===========================================================
-#  MAIN.GD  -  Runs the game: turns, flicking, hits, drawing.
+#  MAIN.GD  -  Runs the game: placing ships, turns, flicking,
+#  bouncing, hits, and drawing everything on the paper.
 #  Rules are in rules.gd. Ship looks are in ship_shapes.gd.
 # ===========================================================
-#  HOW TO PLAY: On your turn, press on one of your ships,
-#  drag toward the enemy, and let go. The longer you drag,
-#  the farther the pencil line goes. Any enemy ship the line
-#  crosses explodes. Miss, and your turn is over.
-#  Hit the station in the middle, and YOUR ship explodes!
-#  Blow up all 3 enemy ships to win!
+#  HOW TO PLAY
+#  1. Each player places 3 ships inside their box.
+#  2. On your turn, press on one of your ships, drag the way
+#     you want to shoot, and let go. The line goes exactly
+#     where you aim. Drag farther for a longer line.
+#  3. Lines bounce off the edge of the paper one time.
+#  4. Any enemy ship the line crosses explodes.
+#     Hit the fortress in the middle, and YOUR ship explodes!
+#  5. Whoever has no ships left loses.
 # ===========================================================
 extends Node2D
 
@@ -21,13 +25,16 @@ const PENCIL = Color("3b3b40")
 const KNOCKED_OUT = Color("a3a3a3")
 
 # --- What's happening in the game right now ---
+var phase = "place"     # "place" = putting ships down, "battle" = flicking
 var ships = []          # each ship: {"team": 0 or 1, "pos": Vector2, "alive": true}
 var marks = []          # pencil lines already on the paper
+var shots_fired = 0
 var turn = 0            # 0 = Blue, 1 = Red
 var dragging_ship = -1  # which ship is being flicked (-1 = none)
 var drag_point = Vector2.ZERO
 var shot = {}           # the line being drawn right now
 var explosions = []     # paper bits flying out of exploded ships
+var sketches = []       # faint space doodles on the paper
 var game_over = false
 var time = 0.0
 
@@ -41,18 +48,18 @@ func _ready():
 
 
 func _new_game():
+	phase = "place"
 	ships = []
-	for row in Rules.SHIP_ROWS:
-		ships.append({"team": 0, "pos": Vector2(Rules.LEFT_X, row), "alive": true})
-	for row in Rules.SHIP_ROWS:
-		ships.append({"team": 1, "pos": Vector2(Rules.RIGHT_X, row), "alive": true})
 	marks = []
+	shots_fired = 0
+	explosions = []
 	turn = 0
 	shot = {}
 	dragging_ship = -1
 	game_over = false
 	restart_button.visible = false
-	_say(Rules.TEAM_NAMES[turn] + "'s turn: drag from a ship and let go!")
+	_make_sketches()
+	_say_place_message()
 
 
 func _process(delta):
@@ -67,14 +74,15 @@ func _process(delta):
 	queue_redraw()
 
 
-# -----------------------------------------------------------
-#  FLICKING
-# -----------------------------------------------------------
-
 func _unhandled_input(event):
 	if game_over or not shot.is_empty():
 		return
 	var mouse = get_global_mouse_position()
+	if phase == "place":
+		if event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT and event.pressed:
+			_try_place(mouse)
+		return
+
 	if event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT:
 		if event.pressed:
 			dragging_ship = _ship_at(mouse, turn)
@@ -85,6 +93,40 @@ func _unhandled_input(event):
 	elif event is InputEventMouseMotion and dragging_ship != -1:
 		drag_point = mouse
 
+
+# -----------------------------------------------------------
+#  PLACING SHIPS
+# -----------------------------------------------------------
+
+func _try_place(point):
+	if not Rules.PLACE_ZONES[turn].has_point(point):
+		_say(Rules.TEAM_NAMES[turn] + ": put your ship inside your box!")
+		return
+	for s in ships:
+		if s["pos"].distance_to(point) < Rules.MIN_SHIP_GAP:
+			_say("Too close to another ship. Try a different spot!")
+			return
+	ships.append({"team": turn, "pos": point, "alive": true})
+
+	if _ships_left(turn) < Rules.SHIPS_PER_TEAM:
+		_say_place_message()
+	elif turn == 0:
+		turn = 1
+		_say_place_message()
+	else:
+		phase = "battle"
+		turn = 0
+		_say("Battle! " + Rules.TEAM_NAMES[turn] + "'s turn: drag from a ship and let go!")
+
+
+func _say_place_message():
+	var left = Rules.SHIPS_PER_TEAM - _ships_left(turn)
+	_say(Rules.TEAM_NAMES[turn] + ": click in your box to place a ship (%d left)" % left)
+
+
+# -----------------------------------------------------------
+#  FLICKING AND BOUNCING
+# -----------------------------------------------------------
 
 func _ship_at(point, team):
 	for i in ships.size():
@@ -99,20 +141,64 @@ func _flick(index, release_point):
 	var pull = release_point - start
 	if pull.length() < 10:
 		return   # barely moved: doesn't count, try again
-	# A real pencil flick is a little shaky, so the angle wobbles.
-	var wobble = deg_to_rad(randf_range(-Rules.WOBBLE_DEGREES, Rules.WOBBLE_DEGREES))
-	var direction = Vector2.RIGHT.rotated(pull.angle() + wobble)
 	var length = clamp(pull.length() * Rules.FLICK_POWER, Rules.MIN_SHOT, Rules.MAX_SHOT)
-	var aim_end = start + direction * length
-	var end = _stop_at_station(start, aim_end)
-	var hit_station = end != aim_end
-	shot = {"from": start, "to": end, "team": turn, "shooter": index,
-			"hit_station": hit_station, "progress": 0.0}
+	var path = _shot_path(start, pull.normalized(), length)
+	shot = {"points": path["points"], "hit_station": path["hit_station"],
+			"team": turn, "shooter": index, "progress": 0.0}
 
 
-# If the line runs into the station, it stops there.
+# Follows the line across the paper. It bounces off the edges
+# (up to Rules.BOUNCES times) and stops if it hits the fortress.
+func _shot_path(start, direction, length):
+	var points = [start]
+	var pos = start
+	var dir = direction
+	var left = length
+	var bounces = 0
+	while left > 0.5:
+		var wall = _wall_ahead(pos, dir)
+		var step = min(left, wall["distance"])
+		var end = pos + dir * step
+		var stopped = _stop_at_station(pos, end)
+		if stopped != end:
+			points.append(stopped)
+			return {"points": points, "hit_station": true}
+		points.append(end)
+		left -= step
+		if step < wall["distance"] or bounces >= Rules.BOUNCES:
+			break
+		var n = wall["normal"]
+		dir = dir - 2.0 * dir.dot(n) * n   # bounce like a pool ball
+		bounces += 1
+		pos = end
+	return {"points": points, "hit_station": false}
+
+
+# How far until the line reaches the edge of the paper, and which edge.
+func _wall_ahead(pos, dir):
+	var board = Rules.BOARD_SIZE
+	var best = INF
+	var normal = Vector2.ZERO
+	if dir.x > 0.0001 and (board.x - pos.x) / dir.x < best:
+		best = (board.x - pos.x) / dir.x
+		normal = Vector2(-1, 0)
+	if dir.x < -0.0001 and -pos.x / dir.x < best:
+		best = -pos.x / dir.x
+		normal = Vector2(1, 0)
+	if dir.y > 0.0001 and (board.y - pos.y) / dir.y < best:
+		best = (board.y - pos.y) / dir.y
+		normal = Vector2(0, -1)
+	if dir.y < -0.0001 and -pos.y / dir.y < best:
+		best = -pos.y / dir.y
+		normal = Vector2(0, 1)
+	return {"distance": max(best, 0.0), "normal": normal}
+
+
+# If the line runs into the fortress, it stops there.
 func _stop_at_station(a, b):
 	var d = b - a
+	if d.length() < 0.001:
+		return b
 	var f = a - Rules.STATION_POS
 	var qa = d.dot(d)
 	var qb = 2.0 * f.dot(d)
@@ -127,15 +213,15 @@ func _stop_at_station(a, b):
 
 
 func _finish_shot():
-	var from = shot["from"]
-	var to = shot["to"]
+	var points = shot["points"]
 	var team = shot["team"]
 	var shooter = shot["shooter"]
 	var hit_station = shot["hit_station"]
 	shot = {}
-	marks.append({"from": from, "to": to, "team": team})
+	marks.append({"points": points, "shot": shots_fired})
+	shots_fired += 1
 
-	# Every other ship the line crosses explodes.
+	# Every enemy ship the line crosses explodes.
 	var hits = 0
 	for i in ships.size():
 		var s = ships[i]
@@ -143,18 +229,20 @@ func _finish_shot():
 			continue
 		if s["team"] == team and not Rules.FRIENDLY_FIRE:
 			continue
-		var closest = Geometry2D.get_closest_point_to_segment(s["pos"], from, to)
-		if closest.distance_to(s["pos"]) < Rules.HIT_RADIUS:
-			_explode(i)
-			hits += 1
+		for k in range(points.size() - 1):
+			var closest = Geometry2D.get_closest_point_to_segment(s["pos"], points[k], points[k + 1])
+			if closest.distance_to(s["pos"]) < Rules.HIT_RADIUS:
+				_explode(i)
+				hits += 1
+				break
 
-	# Hit the station? Your own ship explodes!
+	# Hit the fortress? Your own ship explodes!
 	if hit_station:
 		_explode(shooter)
 
 	var news = "Miss! "
 	if hit_station:
-		news = "You hit " + Rules.STATION_NAME + "! Your ship exploded! "
+		news = "You hit the " + Rules.STATION_NAME + "! Your ship exploded! "
 	elif hits == 1:
 		news = "HIT! "
 	elif hits == 2:
@@ -198,8 +286,16 @@ func _ships_left(team):
 
 func _draw():
 	_draw_paper()
+	_draw_sketches()
+
+	if phase == "place":
+		_draw_zone(turn)
+
+	# Old pencil lines: the newest is dark, older ones fade.
 	for m in marks:
-		_draw_pencil_line(m["from"], m["to"])
+		var age = shots_fired - 1 - m["shot"]
+		_draw_pencil_path(m["points"], max(Rules.OLD_LINE_MIN, pow(Rules.LINE_FADE, age)))
+
 	_draw_station()
 	for s in ships:
 		_draw_ship(s)
@@ -207,7 +303,7 @@ func _draw():
 		_draw_explosion(e)
 
 	# Glow around the ships you can flick this turn
-	if shot.is_empty() and not game_over:
+	if phase == "battle" and shot.is_empty() and not game_over:
 		var glow = Rules.TEAM_COLORS[turn]
 		glow.a = 0.35 + 0.25 * sin(time * 5.0)
 		for s in ships:
@@ -222,9 +318,9 @@ func _draw():
 
 	# The line drawing itself right now
 	if not shot.is_empty():
-		var tip = shot["from"].lerp(shot["to"], min(shot["progress"], 1.0))
-		_draw_pencil_line(shot["from"], tip)
-		draw_circle(tip, 4, PENCIL)
+		var partial = _part_of_path(shot["points"], min(shot["progress"], 1.0))
+		_draw_pencil_path(partial, 1.0)
+		draw_circle(partial[partial.size() - 1], 4, PENCIL)
 
 
 func _draw_paper():
@@ -235,47 +331,111 @@ func _draw_paper():
 	draw_line(Vector2(70, 0), Vector2(70, board.y), MARGIN, 2.0)
 
 
-func _draw_pencil_line(a, b):
+func _draw_zone(team):
+	var zone = Rules.PLACE_ZONES[team]
+	var fill = Rules.TEAM_COLORS[team]
+	fill.a = 0.10 + 0.05 * sin(time * 4.0)
+	draw_rect(zone, fill)
+	var edge = Rules.TEAM_COLORS[team]
+	edge.a = 0.7
+	var c = [zone.position, Vector2(zone.end.x, zone.position.y), zone.end, Vector2(zone.position.x, zone.end.y)]
+	for i in 4:
+		draw_dashed_line(c[i], c[(i + 1) % 4], edge, 2.0, 10.0)
+
+
+func _draw_pencil_path(points, strength):
 	var col = PENCIL
-	col.a = 0.85
-	draw_line(a, b, col, 3.0, true)
-	col.a = 0.25
-	draw_line(a + Vector2(1, 1), b + Vector2(-1, 1), col, 2.0, true)
+	for k in range(points.size() - 1):
+		var a = points[k]
+		var b = points[k + 1]
+		col.a = 0.85 * strength
+		draw_line(a, b, col, 3.0, true)
+		col.a = 0.25 * strength
+		draw_line(a + Vector2(1, 1), b + Vector2(-1, 1), col, 2.0, true)
 
 
+# The first part of a path, for drawing the line as it goes.
+func _part_of_path(points, fraction):
+	var total = 0.0
+	for k in range(points.size() - 1):
+		total += points[k].distance_to(points[k + 1])
+	var want = total * fraction
+	var out = [points[0]]
+	for k in range(points.size() - 1):
+		var seg = points[k].distance_to(points[k + 1])
+		if want <= seg:
+			out.append(points[k].lerp(points[k + 1], want / max(seg, 0.001)))
+			return out
+		out.append(points[k + 1])
+		want -= seg
+	return out
+
+
+# The Fold Fortress: a folded paper ball with spiky armor and a glowing core.
 func _draw_station():
 	var c = Rules.STATION_POS
 	var r = Rules.STATION_RADIUS
 	var base = Rules.STATION_COLOR
 	var light = Vector2(-1, -1).normalized()
 
-	draw_circle(c + Vector2(8, 10), r, Color(0, 0, 0, 0.15))   # shadow
+	draw_circle(c + Vector2(10, 12), r * 0.84, Color(0, 0, 0, 0.18))   # shadow
 
+	# spiky folded armor around the edge
+	var spikes = 16
+	for i in spikes:
+		var a0 = TAU * i / spikes
+		var a1 = TAU * (i + 0.5) / spikes
+		var a2 = TAU * (i + 1) / spikes
+		var base0 = c + Vector2.RIGHT.rotated(a0) * r * 0.80
+		var tip = c + Vector2.RIGHT.rotated(a1) * r
+		var base1 = c + Vector2.RIGHT.rotated(a2) * r * 0.80
+		var mid = c + Vector2.RIGHT.rotated(a1) * r * 0.80
+		var facing = Vector2.RIGHT.rotated(a1).dot(light)
+		_draw_facet(PackedVector2Array([base0, tip, mid]), _shaded(base, 0.15 + facing * 0.25), base.darkened(0.5))
+		_draw_facet(PackedVector2Array([mid, tip, base1]), _shaded(base, -0.15 + facing * 0.25), base.darkened(0.5))
+
+	# the folded ball
 	var outer = []
-	for i in 12:
-		outer.append(c + Vector2.RIGHT.rotated(TAU * i / 12.0) * r)
+	for i in 16:
+		outer.append(c + Vector2.RIGHT.rotated(TAU * i / 16.0) * r * 0.82)
+	var middle = []
+	for i in 8:
+		middle.append(c + Vector2.RIGHT.rotated(TAU * (i * 2 + 1) / 16.0) * r * 0.55)
 	var inner = []
-	for i in 6:
-		inner.append(c + Vector2.RIGHT.rotated(TAU * (i * 2 + 1) / 12.0) * r * 0.5)
+	for i in 8:
+		inner.append(c + Vector2.RIGHT.rotated(TAU * i / 8.0) * r * 0.28)
 
 	var facets = []
-	for i in 6:
+	for i in 8:
 		var o0 = outer[i * 2]
 		var o1 = outer[i * 2 + 1]
-		var o2 = outer[(i * 2 + 2) % 12]
-		var in0 = inner[i]
-		var in1 = inner[(i + 1) % 6]
-		facets.append([o0, o1, in0])
-		facets.append([o1, o2, in0])
-		facets.append([in0, o2, in1])
-		facets.append([c, in0, in1])
-
+		var o2 = outer[(i * 2 + 2) % 16]
+		var m0 = middle[i]
+		var m1 = middle[(i + 1) % 8]
+		facets.append([o0, o1, m0])
+		facets.append([o1, o2, m0])
+		facets.append([m0, o2, m1])
+		facets.append([inner[i], m0, inner[(i + 1) % 8]])
+		facets.append([m0, m1, inner[(i + 1) % 8]])
 	for k in facets.size():
 		var pts = facets[k]
-		var middle = (pts[0] + pts[1] + pts[2]) / 3.0
-		var shade = (middle - c).normalized().dot(light) * 0.3 * ((middle - c).length() / r)
-		shade += 0.04 if k % 2 == 0 else -0.04   # makes the folds show
-		_draw_facet(PackedVector2Array(pts), _shaded(base, shade), base.darkened(0.35))
+		var center = (pts[0] + pts[1] + pts[2]) / 3.0
+		var shade = (center - c).normalized().dot(light) * 0.35 * ((center - c).length() / r)
+		shade += 0.05 if k % 2 == 0 else -0.05
+		_draw_facet(PackedVector2Array(pts), _shaded(base, shade), base.darkened(0.45))
+
+	# glowing core
+	var glow = Rules.STATION_CORE
+	var pulse = 0.5 + 0.5 * sin(time * 2.5)
+	for i in 4:
+		glow.a = (0.10 + 0.05 * pulse) * (4 - i)
+		draw_circle(c, r * (0.30 - i * 0.05), glow)
+	var core = []
+	for i in 8:
+		core.append(c + Vector2.RIGHT.rotated(TAU * i / 8.0 + PI / 8.0) * r * 0.14)
+	for i in 8:
+		var col = _shaded(Rules.STATION_CORE, 0.25 if i % 2 == 0 else -0.15)
+		_draw_facet(PackedVector2Array([c, core[i], core[(i + 1) % 8]]), col, Rules.STATION_CORE.darkened(0.5))
 
 
 func _draw_ship(s):
@@ -343,6 +503,81 @@ func _shaded(color, amount):
 
 
 # -----------------------------------------------------------
+#  FAINT SPACE SKETCHES ON THE PAPER
+#  New doodles every game! Add your own kinds below.
+# -----------------------------------------------------------
+
+func _make_sketches():
+	sketches = []
+	var rng = RandomNumberGenerator.new()
+	rng.randomize()
+	var kinds = ["star", "star", "star", "sparkle", "sparkle", "planet", "comet", "spiral", "moon"]
+	var tries = 0
+	while sketches.size() < 26 and tries < 400:
+		tries += 1
+		var pos = Vector2(rng.randf_range(90, 1250), rng.randf_range(50, 700))
+		if pos.distance_to(Rules.STATION_POS) < Rules.STATION_RADIUS + 20:
+			continue
+		var crowded = false
+		for other in sketches:
+			if other["pos"].distance_to(pos) < 90:
+				crowded = true
+		if crowded:
+			continue
+		sketches.append({
+			"kind": kinds[rng.randi() % kinds.size()],
+			"pos": pos,
+			"size": rng.randf_range(10, 26),
+			"turn": rng.randf_range(0, TAU),
+		})
+
+
+func _draw_sketches():
+	var col = Color(PENCIL.r, PENCIL.g, PENCIL.b, 0.16)
+	for s in sketches:
+		var p = s["pos"]
+		var size = s["size"]
+		var spin = s["turn"]
+		match s["kind"]:
+			"star":
+				var pts = PackedVector2Array()
+				for i in 11:
+					var rad = size if i % 2 == 0 else size * 0.42
+					pts.append(p + Vector2.UP.rotated(spin * 0.2 + TAU * i / 10.0) * rad)
+				draw_polyline(pts, col, 1.5, true)
+			"sparkle":
+				draw_line(p + Vector2(-size * 0.6, 0), p + Vector2(size * 0.6, 0), col, 1.5, true)
+				draw_line(p + Vector2(0, -size * 0.6), p + Vector2(0, size * 0.6), col, 1.5, true)
+				draw_circle(p, 2, col)
+			"planet":
+				draw_arc(p, size, 0, TAU, 32, col, 1.5, true)
+				_sketch_ellipse(p, size * 1.9, size * 0.45, spin * 0.3 - 0.3, col)
+			"comet":
+				draw_arc(p, size * 0.35, 0, TAU, 16, col, 1.5, true)
+				var back = Vector2.RIGHT.rotated(spin)
+				for k in 3:
+					var side = back.orthogonal() * (k - 1) * size * 0.25
+					draw_line(p + back * size * 0.4 + side, p + back * size * (2.2 - abs(k - 1) * 0.5) + side, col, 1.5, true)
+			"spiral":
+				var pts = PackedVector2Array()
+				for i in 40:
+					var a = spin + i * 0.3
+					pts.append(p + Vector2.RIGHT.rotated(a) * (2 + i * size / 40.0))
+				draw_polyline(pts, col, 1.5, true)
+			"moon":
+				draw_arc(p, size, spin + 0.6, spin + TAU - 0.6, 24, col, 1.5, true)
+				draw_arc(p + Vector2.RIGHT.rotated(spin) * size * 0.45, size * 0.75, spin + 1.1, spin + TAU - 1.1, 20, col, 1.5, true)
+
+
+func _sketch_ellipse(center, rx, ry, angle, col):
+	var pts = PackedVector2Array()
+	for i in 33:
+		var t = TAU * i / 32.0
+		pts.append(center + Vector2(cos(t) * rx, sin(t) * ry).rotated(angle))
+	draw_polyline(pts, col, 1.5, true)
+
+
+# -----------------------------------------------------------
 #  WORDS AND BUTTONS
 # -----------------------------------------------------------
 
@@ -351,25 +586,25 @@ func _build_ui():
 	info_label.position = Vector2(0, 8)
 	info_label.size = Vector2(Rules.BOARD_SIZE.x, 44)
 	info_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	info_label.add_theme_font_size_override("font_size", 28)
+	info_label.add_theme_font_size_override("font_size", 26)
 	info_label.add_theme_color_override("font_color", Color("2b2b2b"))
 	info_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(info_label)
 
 	var station_label = Label.new()
 	station_label.text = Rules.STATION_NAME
-	station_label.position = Rules.STATION_POS + Vector2(-100, Rules.STATION_RADIUS + 14)
+	station_label.position = Rules.STATION_POS + Vector2(-100, Rules.STATION_RADIUS * 0.40)
 	station_label.size = Vector2(200, 30)
 	station_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	station_label.add_theme_font_size_override("font_size", 20)
-	station_label.add_theme_color_override("font_color", Color("5a4a80"))
+	station_label.add_theme_color_override("font_color", Color("f2f2f2"))
 	station_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(station_label)
 
 	restart_button = Button.new()
 	restart_button.text = "Play again"
 	restart_button.size = Vector2(200, 52)
-	restart_button.position = Vector2(Rules.BOARD_SIZE.x / 2 - 100, Rules.BOARD_SIZE.y - 80)
+	restart_button.position = Vector2(Rules.BOARD_SIZE.x / 2 - 100, Rules.BOARD_SIZE.y - 70)
 	restart_button.add_theme_font_size_override("font_size", 24)
 	restart_button.pressed.connect(_new_game)
 	add_child(restart_button)
