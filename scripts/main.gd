@@ -22,6 +22,12 @@ const Rules = preload("res://scripts/rules.gd")
 const SHIP_PICTURES = [preload("res://art/blue_ship.png"), preload("res://art/red_ship.png")]
 const STATION_PICTURE = preload("res://art/paper_moon.png")
 const STATION_BALL_FRACTION = 0.99   # how much of the picture's width is the ball
+const SOUNDS = {
+	"flick": preload("res://sounds/flick.ogg"),
+	"explode": preload("res://sounds/explode.ogg"),
+	"charge": preload("res://sounds/charge.ogg"),
+	"fire": preload("res://sounds/fire.ogg"),
+}
 
 const PAPER = Color("fbf8ef")
 const GRID = Color("d4e6f3")
@@ -54,9 +60,16 @@ var restart_button: Button
 var menu_button: Button
 var corner_menu_button: Button
 var menu: Control
+var sound_players = {}
 
 
 func _ready():
+	for sound_name in SOUNDS:
+		var player = AudioStreamPlayer.new()
+		player.stream = SOUNDS[sound_name]
+		player.max_polyphony = 4   # several explosions can play at once
+		add_child(player)
+		sound_players[sound_name] = player
 	_build_ui()
 	_build_menu()
 	_start_mode("menu")
@@ -101,7 +114,10 @@ func _process(delta):
 	explosions = explosions.filter(func(e): return e["age"] < Rules.EXPLOSION_TIME)
 	if not laser.is_empty():
 		laser["age"] += delta
-		if laser["age"] >= Rules.LASER_TIME:
+		if not laser["fired"] and laser["age"] >= Rules.LASER_CHARGE_TIME:
+			laser["fired"] = true
+			_play("fire")
+		if laser["age"] >= Rules.LASER_CHARGE_TIME + Rules.LASER_TIME:
 			var done = laser
 			laser = {}
 			_explode(done["target"])
@@ -202,6 +218,7 @@ func _flick(index, release_point):
 
 
 func _fire(index, direction, length):
+	_play("flick")
 	var path = _shot_path(ships[index]["pos"], direction, length)
 	shot = {"points": path["points"], "hit_station": path["hit_station"],
 			"team": ships[index]["team"], "shooter": index, "progress": 0.0}
@@ -299,7 +316,8 @@ func _finish_shot():
 
 	# Hit Paper Moon? Its eye fires a laser and YOUR ship explodes!
 	if hit_station:
-		laser = {"target": shooter, "team": team, "news": news, "age": 0.0}
+		laser = {"target": shooter, "team": team, "news": news, "age": 0.0, "fired": false}
+		_play("charge")
 		_say(_team_label(team) + " hit " + Rules.STATION_NAME + "! Uh oh...")
 		return
 
@@ -456,6 +474,20 @@ func _cpu_pick_shot():
 	cpu_aim = {"ship": pick["ship"], "direction": Vector2.RIGHT.rotated(angle), "age": 0.0}
 
 
+func _explode(index):
+	_play("explode")
+	ships[index]["alive"] = false
+	explosions.append({"pos": ships[index]["pos"], "color": Rules.TEAM_COLORS[ships[index]["team"]], "age": 0.0})
+
+
+func _ships_left(team):
+	var count = 0
+	for s in ships:
+		if s["alive"] and s["team"] == team:
+			count += 1
+	return count
+
+
 # -----------------------------------------------------------
 #  DRAWING
 # -----------------------------------------------------------
@@ -586,15 +618,29 @@ func _draw_ship(s):
 		draw_line(p + Vector2(30, -30), p + Vector2(-30, 30), PENCIL, 4.0, true)
 
 
-# Paper Moon's laser: a glowing beam shoots from its eye to the ship.
+# Paper Moon's laser: first the eye charges up and glows brighter,
+# then a glowing beam shoots from the eye to the ship.
 func _draw_laser():
 	var eye = Rules.STATION_POS + Rules.STATION_EYE * Rules.STATION_RADIUS
 	var target = ships[laser["target"]]["pos"]
-	var t = laser["age"] / Rules.LASER_TIME
+	var col = Rules.LASER_COLOR
+	var flicker = 0.85 + 0.15 * sin(time * 60.0)
+
+	if laser["age"] < Rules.LASER_CHARGE_TIME:
+		var charge = laser["age"] / Rules.LASER_CHARGE_TIME   # 0 to 1
+		var pulse = 0.75 + 0.25 * sin(time * (10.0 + 30.0 * charge))
+		draw_circle(eye, (10 + 34 * charge) * pulse, Color(col.r, col.g, col.b, 0.15 + 0.35 * charge))
+		draw_circle(eye, 4 + 9 * charge, Color(1, 1, 1, 0.4 + 0.5 * charge))
+		# little sparks getting sucked into the eye
+		for i in 6:
+			var spin = time * 3.0 + i * TAU / 6.0
+			var dist = 60.0 * (1.0 - fmod(charge * 3.0 + i / 6.0, 1.0))
+			draw_circle(eye + Vector2.RIGHT.rotated(spin) * dist, 3, Color(col.r, col.g, col.b, 0.8))
+		return
+
+	var t = (laser["age"] - Rules.LASER_CHARGE_TIME) / Rules.LASER_TIME
 	var reach = min(t / 0.35, 1.0)                 # beam grows out of the eye
 	var tip = eye.lerp(target, reach)
-	var flicker = 0.85 + 0.15 * sin(time * 60.0)
-	var col = Rules.LASER_COLOR
 	draw_circle(eye, 26 * flicker, Color(col.r, col.g, col.b, 0.35))   # eye flash
 	draw_circle(eye, 12, Color(1, 1, 1, 0.9))
 	draw_line(eye, tip, Color(col.r, col.g, col.b, 0.25), 26 * flicker, true)   # outer glow
@@ -828,6 +874,15 @@ func _paper_button(text, font_size):
 		box.set_content_margin_all(8)
 		button.add_theme_stylebox_override(state, box)
 	return button
+
+
+# Plays a sound. The menu's background game plays its sounds quieter.
+func _play(sound_name):
+	var player = sound_players[sound_name]
+	player.volume_db = Rules.SOUND_VOLUME_DB
+	if mode == "menu":
+		player.volume_db += Rules.MENU_SOUND_DB
+	player.play()
 
 
 func _say(text):

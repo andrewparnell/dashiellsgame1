@@ -37,6 +37,7 @@ const STATION_RADIUS = 247        # how big the picture is drawn
 const STATION_HIT_RADIUS = 236    # lines stop when they touch this circle
 const STATION_EYE = Vector2(-0.51, -0.46)   # where the eye is (part of the radius)
 const LASER_COLOR = Color("8f7dff")
+const LASER_CHARGE_TIME = 1.1     # seconds the eye charges up
 const LASER_TIME = 0.9            # seconds the laser fires before the ship explodes
 
 # --- Ships ---
@@ -57,3 +58,7 @@ const SHOT_TIME = 0.5        # seconds for the line to draw
 # --- Old pencil lines fade away ---
 const LINE_FADE = 0.55       # each new shot, older lines get this much as dark
 const OLD_LINE_MIN = 0.12    # the faintest an old line gets
+
+# --- Sounds (in the sounds folder) ---
+const SOUND_VOLUME_DB = 0.0   # louder = higher, quieter = lower (try -6)
+const MENU_SOUND_DB = -12.0   # the menu's background game is this much quieter
